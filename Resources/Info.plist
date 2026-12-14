@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>Hex Voice Pipe</string>
+    <key>CFBundleExecutable</key>
+    <string>HexVoicePipe</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.davidjbeveridge.hex-voice-pipe</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Hex Voice Pipe</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Hex Voice Pipe captures microphone audio to stream live speech to Hex's local transcription API.</string>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>Hex Voice Pipe captures screenshots of the frontmost window or active display to attach to voice annotations.</string>
+</dict>
+</plist>
