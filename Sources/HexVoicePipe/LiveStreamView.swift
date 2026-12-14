@@ -6,7 +6,7 @@ struct LiveStreamView: View {
     @Bindable var controller: AppController
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             headerBar
             primaryControlSection
             activeBufferCard
@@ -24,7 +24,8 @@ struct LiveStreamView: View {
 
             footerSummary
         }
-        .padding(14)
+        .padding(12)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - 1. Header Bar
@@ -639,6 +640,7 @@ struct LiveStreamView: View {
     private var connectionStatusRow: some View {
         HStack(spacing: 8) {
             hexStatusView
+                .layoutPriority(1)
 
             Spacer(minLength: 6)
 
@@ -702,6 +704,7 @@ struct LiveStreamView: View {
                 Text("Hex Connected (Port \(String(port)))")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
             }
         case .modelNotLoaded(let port):
             HStack(spacing: 5) {

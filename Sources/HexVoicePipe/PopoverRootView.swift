@@ -4,19 +4,19 @@ struct PopoverRootView: View {
     @Bindable var controller: AppController
 
     var body: some View {
-        ZStack {
-            Theme.background.ignoresSafeArea()
-
+        VStack(spacing: 0) {
             switch controller.popoverRoute {
             case .live:
                 LiveStreamView(controller: controller)
-                    .transition(.opacity.combined(with: .move(edge: .leading)))
+                    .transition(.opacity)
             case .settings:
                 SettingsView(controller: controller)
-                    .transition(.opacity.combined(with: .move(edge: .trailing)))
+                    .transition(.opacity)
             }
         }
-        .frame(width: Theme.popoverWidth)
+        .frame(width: Theme.popoverWidth, alignment: .top)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Theme.background)
         .preferredColorScheme(.dark)
         .task {
             await controller.refreshEnvironmentStatus()

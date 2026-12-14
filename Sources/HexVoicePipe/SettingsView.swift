@@ -5,11 +5,11 @@ struct SettingsView: View {
     @Bindable var controller: AppController
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             headerBar
 
             ScrollView(.vertical, showsIndicators: true) {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 10) {
                     receiverSection
                     delimitersSection
                     screenshotsSection
@@ -17,9 +17,10 @@ struct SettingsView: View {
                 }
                 .padding(.trailing, 2)
             }
-            .frame(maxHeight: 515)
+            .frame(height: 460)
         }
-        .padding(14)
+        .padding(12)
+        .fixedSize(horizontal: false, vertical: true)
         .onAppear {
             controller.refreshOpenCodeSessions()
             controller.refreshPermissions()
