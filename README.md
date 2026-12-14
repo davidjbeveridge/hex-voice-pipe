@@ -2,6 +2,10 @@
 
 A lightweight, native macOS 14+ menu bar app (`LSUIElement = true`, SwiftUI `MenuBarExtra`) that bridges live microphone speech from **[Hex](https://anoma.ly/hex)**'s local `/streams` API into structured NDJSON blocks piped to **OpenCode** or any Unix command / HTTP webhook — complete with **pause-immune spoken delimiters** and automatic **`ScreenCaptureKit`** screenshots.
 
+<p align="center">
+  <img src="docs/assets/popover-screenshot.webp" alt="Hex Voice Pipe macOS menu bar popover" width="380" />
+</p>
+
 ---
 
 ## Why Hex Voice Pipe?
