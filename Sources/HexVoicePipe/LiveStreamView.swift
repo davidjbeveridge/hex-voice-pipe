@@ -32,14 +32,24 @@ struct LiveStreamView: View {
 
     private var headerBar: some View {
         HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Theme.accentGreenBadgeFill)
-                    .frame(width: 34, height: 34)
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Theme.accentGreenBadgeBorder, lineWidth: 1)
-                    .frame(width: 34, height: 34)
-                BrandWaveformGlyph()
+            Group {
+                if let headerIcon = AppResources.loadHeaderAppIcon() {
+                    Image(nsImage: headerIcon)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 34, height: 34)
+                } else {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Theme.accentGreenBadgeFill)
+                            .frame(width: 34, height: 34)
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Theme.accentGreenBadgeBorder, lineWidth: 1)
+                            .frame(width: 34, height: 34)
+                        BrandWaveformGlyph()
+                    }
+                }
             }
 
             VStack(alignment: .leading, spacing: 3) {

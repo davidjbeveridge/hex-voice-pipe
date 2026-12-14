@@ -8,6 +8,8 @@
     <string>Hex Voice Pipe</string>
     <key>CFBundleExecutable</key>
     <string>HexVoicePipe</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>com.davidjbeveridge.hex-voice-pipe</string>
     <key>CFBundleInfoDictionaryVersion</key>

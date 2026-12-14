@@ -36,6 +36,9 @@ let package = Package(
                 "HexVoicePipeCore",
                 .product(name: "KeyboardShortcuts", package: "KeyboardShortcuts")
             ],
+            resources: [
+                .process("Resources")
+            ],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

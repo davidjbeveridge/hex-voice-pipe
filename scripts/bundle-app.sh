@@ -87,6 +87,10 @@ cp "$CLI_EXECUTABLE" "$APP_BUNDLE/Contents/MacOS/hex-voice-pipe"
 chmod +x "$APP_BUNDLE/Contents/MacOS/HexVoicePipe" "$APP_BUNDLE/Contents/MacOS/hex-voice-pipe"
 cp "$ROOT_DIR/Resources/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
 
+if [[ -f "$ROOT_DIR/Resources/AppIcon.icns" ]]; then
+    cp "$ROOT_DIR/Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+fi
+
 shopt -s nullglob
 for bundle in "$BIN_DIR"/*.bundle; do
     cp -R "$bundle" "$APP_BUNDLE/Contents/Resources/"
@@ -108,6 +112,7 @@ if [[ "$INSTALL_APP" == true ]]; then
     fi
     rm -rf "$TARGET_APP"
     cp -R "$APP_BUNDLE" "$TARGET_APP"
+    touch "$TARGET_APP"
     echo "Installed: $TARGET_APP"
     LAUNCH_TARGET="$TARGET_APP"
 fi
