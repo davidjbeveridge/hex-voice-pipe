@@ -11,6 +11,7 @@ struct LiveStreamView: View {
             primaryControlSection
             activeBufferCard
             liveTranscriptTicker
+            receiverTargetCard
             globalShortcutRow
             connectionStatusRow
 
@@ -389,7 +390,232 @@ struct LiveStreamView: View {
         .darkCard(cornerRadius: 10, fill: Theme.cardBackground)
     }
 
-    // MARK: - 5. Global Shortcut & Status Footer
+    // MARK: - 5. In-Popover Receiver Target & Session Selector
+
+    private var receiverTargetCard: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                Text("Pipe To:")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.textSecondary)
+
+                Picker(
+                    "",
+                    selection: Binding(
+                        get: { controller.settingsStore.settings.receiverMode },
+                        set: { controller.settingsStore.settings.receiverMode = $0 }
+                    )
+                ) {
+                    ForEach(ReceiverMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .controlSize(.small)
+            }
+
+            switch controller.settingsStore.settings.receiverMode {
+            case .openCode:
+                openCodeSessionSelector
+            case .unixPipe:
+                unixPipeSummaryRow
+            case .httpWebhook:
+                webhookSummaryRow
+            }
+        }
+        .padding(10)
+        .darkCard(cornerRadius: 10, fill: Theme.cardBackground)
+    }
+
+    private var openCodeSessionSelector: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                if controller.openCodeSessions.isEmpty {
+                    TextField(
+                        "Session ID",
+                        text: Binding(
+                            get: { controller.settingsStore.settings.openCodeSessionId },
+                            set: { controller.selectOpenCodeSessionById($0) }
+                        )
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 11, design: .monospaced))
+                } else {
+                    Picker(
+                        "",
+                        selection: Binding(
+                            get: { controller.settingsStore.settings.openCodeSessionId },
+                            set: { controller.selectOpenCodeSessionById($0) }
+                        )
+                    ) {
+                        if !controller.openCodeSessions.contains(where: { $0.id == controller.settingsStore.settings.openCodeSessionId }) {
+                            Text(controller.settingsStore.settings.openCodeSessionId)
+                                .tag(controller.settingsStore.settings.openCodeSessionId)
+                        }
+                        ForEach(controller.openCodeSessions) { session in
+                            Text(session.displayLabel).tag(session.id)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .controlSize(.small)
+                }
+
+                Button {
+                    controller.refreshOpenCodeSessions()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                .buttonStyle(.plain)
+                .help("Refresh OpenCode sessions")
+
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        controller.showNewSessionPanel.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: controller.showNewSessionPanel ? "minus" : "plus")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text("New")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundStyle(Theme.textPrimary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.white.opacity(0.11))
+                    )
+                }
+                .buttonStyle(.plain)
+                .help("Start a new OpenCode session in a chosen directory")
+            }
+
+            if !controller.showNewSessionPanel {
+                let boundDir = controller.settingsStore.settings.resolvedOpenCodeWorkingDirectoryURL.path
+                HStack(spacing: 5) {
+                    Image(systemName: "folder")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.textMuted)
+                    Text("Dir: \(AppSettings.abbreviateHomePath(boundDir))")
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "folder")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Theme.textSecondary)
+                        Text(AppSettings.abbreviateHomePath(controller.settingsStore.settings.resolvedOpenCodeCreationDirectoryURL.path))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer()
+                        Button("Choose…") {
+                            controller.chooseOpenCodeWorkingDirectory()
+                        }
+                        .font(.system(size: 10.5, weight: .medium))
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+
+                    TextField("Session title (optional)", text: $controller.newSessionTitle)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 11.5))
+
+                    HStack(spacing: 6) {
+                        Button("Cancel") {
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                controller.showNewSessionPanel = false
+                            }
+                        }
+                        .font(.system(size: 11))
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        Spacer()
+
+                        if !controller.openCodeConnected {
+                            Button("Start Service") {
+                                controller.startOpenCodeServer()
+                            }
+                            .font(.system(size: 11))
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+
+                        Button {
+                            controller.createNewOpenCodeSession()
+                        } label: {
+                            Text(controller.isCreatingOpenCodeSession ? "Creating…" : "Create Session")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Theme.accentGreen)
+                        .controlSize(.small)
+                        .disabled(controller.isCreatingOpenCodeSession || !controller.openCodeConnected)
+                    }
+                }
+                .padding(8)
+                .darkCard(cornerRadius: 8, fill: Color.black.opacity(0.22))
+            }
+        }
+    }
+
+    private var unixPipeSummaryRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(controller.settingsStore.settings.pipeCommandTemplate)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer()
+                Button("Edit") {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        controller.popoverRoute = .settings
+                    }
+                }
+                .font(.system(size: 10.5, weight: .medium))
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            }
+            Text("CWD: \(AppSettings.abbreviateHomePath(controller.settingsStore.settings.resolvedPipeWorkingDirectoryURL.path))")
+                .font(.system(size: 10.5, design: .monospaced))
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+    }
+
+    private var webhookSummaryRow: some View {
+        HStack(spacing: 6) {
+            Text(controller.settingsStore.settings.webhookURLTemplate)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer()
+            Button("Edit") {
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    controller.popoverRoute = .settings
+                }
+            }
+            .font(.system(size: 10.5, weight: .medium))
+            .buttonStyle(.bordered)
+            .controlSize(.mini)
+        }
+    }
+
+    // MARK: - 6. Global Shortcut & Status Footer
 
     private var globalShortcutRow: some View {
         HStack(spacing: 8) {
@@ -416,6 +642,15 @@ struct LiveStreamView: View {
 
             Spacer(minLength: 6)
 
+            receiverStatusView
+        }
+        .padding(.horizontal, 2)
+    }
+
+    @ViewBuilder
+    private var receiverStatusView: some View {
+        switch controller.settingsStore.settings.receiverMode {
+        case .openCode:
             Button {
                 withAnimation(.easeInOut(duration: 0.16)) {
                     controller.popoverRoute = .settings
@@ -433,8 +668,27 @@ struct LiveStreamView: View {
             }
             .buttonStyle(.plain)
             .help("Configure OpenCode receiver in Settings")
+
+        case .unixPipe:
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(Theme.accentGreen)
+                    .frame(width: 7, height: 7)
+                Text("Pipe: Unix stdin")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.textPrimary)
+            }
+
+        case .httpWebhook:
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(Theme.commandBadgeText)
+                    .frame(width: 7, height: 7)
+                Text("Webhook: POST")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.textPrimary)
+            }
         }
-        .padding(.horizontal, 2)
     }
 
     @ViewBuilder

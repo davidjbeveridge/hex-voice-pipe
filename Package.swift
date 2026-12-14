@@ -14,6 +14,10 @@ let package = Package(
         .executable(
             name: "HexVoicePipe",
             targets: ["HexVoicePipe"]
+        ),
+        .executable(
+            name: "hex-voice-pipe",
+            targets: ["HexVoicePipeCLI"]
         )
     ],
     dependencies: [
@@ -32,6 +36,13 @@ let package = Package(
                 "HexVoicePipeCore",
                 .product(name: "KeyboardShortcuts", package: "KeyboardShortcuts")
             ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .executableTarget(
+            name: "HexVoicePipeCLI",
+            dependencies: ["HexVoicePipeCore"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

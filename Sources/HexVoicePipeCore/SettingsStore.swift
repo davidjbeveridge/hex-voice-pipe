@@ -57,10 +57,15 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var annotationsFolderPath: String
 
     public var receiverMode: ReceiverMode
-    public var pipeCommandTemplate: String
-    public var webhookURLTemplate: String
+    public var openCodeCommandTemplate: String
     public var openCodeServerURL: String
     public var openCodeSessionId: String
+    public var openCodeWorkingDirectory: String
+    public var openCodeSelectedSessionDirectory: String
+
+    public var pipeCommandTemplate: String
+    public var pipeWorkingDirectory: String
+    public var webhookURLTemplate: String
 
     public init(
         annotationStartRaw: String = "annotation, note",
@@ -72,11 +77,15 @@ public struct AppSettings: Codable, Equatable, Sendable {
         autoScreenshotOnAnnotation: Bool = true,
         captureTarget: CaptureTarget = .frontmostWindow,
         annotationsFolderPath: String = "~/Documents/HexAnnotations",
-        receiverMode: ReceiverMode = .unixPipe,
-        pipeCommandTemplate: String = "opencode run --session {{sessionId}}",
-        webhookURLTemplate: String = "http://127.0.0.1:4096/session/{{sessionId}}/message",
-        openCodeServerURL: String = "http://127.0.0.1:4096",
-        openCodeSessionId: String = "default"
+        receiverMode: ReceiverMode = .openCode,
+        openCodeCommandTemplate: String = "opencode run --session {{sessionId}}",
+        openCodeServerURL: String = "",
+        openCodeSessionId: String = "default",
+        openCodeWorkingDirectory: String = FileManager.default.homeDirectoryForCurrentUser.path,
+        openCodeSelectedSessionDirectory: String = "",
+        pipeCommandTemplate: String = "cat >> annotations.ndjson",
+        pipeWorkingDirectory: String = "",
+        webhookURLTemplate: String = "http://127.0.0.1:4096/session/{{sessionId}}/message"
     ) {
         self.annotationStartRaw = annotationStartRaw
         self.annotationEndRaw = annotationEndRaw
@@ -88,10 +97,37 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.captureTarget = captureTarget
         self.annotationsFolderPath = annotationsFolderPath
         self.receiverMode = receiverMode
-        self.pipeCommandTemplate = pipeCommandTemplate
-        self.webhookURLTemplate = webhookURLTemplate
+        self.openCodeCommandTemplate = openCodeCommandTemplate
         self.openCodeServerURL = openCodeServerURL
         self.openCodeSessionId = openCodeSessionId
+        self.openCodeWorkingDirectory = openCodeWorkingDirectory
+        self.openCodeSelectedSessionDirectory = openCodeSelectedSessionDirectory
+        self.pipeCommandTemplate = pipeCommandTemplate
+        self.pipeWorkingDirectory = pipeWorkingDirectory
+        self.webhookURLTemplate = webhookURLTemplate
+    }
+
+    public init(from decoder: Decoder) throws {
+        let defaults = AppSettings.default
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.annotationStartRaw = try c.decodeIfPresent(String.self, forKey: .annotationStartRaw) ?? defaults.annotationStartRaw
+        self.annotationEndRaw = try c.decodeIfPresent(String.self, forKey: .annotationEndRaw) ?? defaults.annotationEndRaw
+        self.commandStartRaw = try c.decodeIfPresent(String.self, forKey: .commandStartRaw) ?? defaults.commandStartRaw
+        self.commandEndRaw = try c.decodeIfPresent(String.self, forKey: .commandEndRaw) ?? defaults.commandEndRaw
+        self.snapTriggerRaw = try c.decodeIfPresent(String.self, forKey: .snapTriggerRaw) ?? defaults.snapTriggerRaw
+        self.unframedSpeechBehavior = try c.decodeIfPresent(UnframedSpeechBehavior.self, forKey: .unframedSpeechBehavior) ?? defaults.unframedSpeechBehavior
+        self.autoScreenshotOnAnnotation = try c.decodeIfPresent(Bool.self, forKey: .autoScreenshotOnAnnotation) ?? defaults.autoScreenshotOnAnnotation
+        self.captureTarget = try c.decodeIfPresent(CaptureTarget.self, forKey: .captureTarget) ?? defaults.captureTarget
+        self.annotationsFolderPath = try c.decodeIfPresent(String.self, forKey: .annotationsFolderPath) ?? defaults.annotationsFolderPath
+        self.receiverMode = try c.decodeIfPresent(ReceiverMode.self, forKey: .receiverMode) ?? defaults.receiverMode
+        self.openCodeCommandTemplate = try c.decodeIfPresent(String.self, forKey: .openCodeCommandTemplate) ?? defaults.openCodeCommandTemplate
+        self.openCodeServerURL = try c.decodeIfPresent(String.self, forKey: .openCodeServerURL) ?? defaults.openCodeServerURL
+        self.openCodeSessionId = try c.decodeIfPresent(String.self, forKey: .openCodeSessionId) ?? defaults.openCodeSessionId
+        self.openCodeWorkingDirectory = try c.decodeIfPresent(String.self, forKey: .openCodeWorkingDirectory) ?? defaults.openCodeWorkingDirectory
+        self.openCodeSelectedSessionDirectory = try c.decodeIfPresent(String.self, forKey: .openCodeSelectedSessionDirectory) ?? defaults.openCodeSelectedSessionDirectory
+        self.pipeCommandTemplate = try c.decodeIfPresent(String.self, forKey: .pipeCommandTemplate) ?? defaults.pipeCommandTemplate
+        self.pipeWorkingDirectory = try c.decodeIfPresent(String.self, forKey: .pipeWorkingDirectory) ?? defaults.pipeWorkingDirectory
+        self.webhookURLTemplate = try c.decodeIfPresent(String.self, forKey: .webhookURLTemplate) ?? defaults.webhookURLTemplate
     }
 
     public static let `default` = AppSettings()
@@ -108,10 +144,26 @@ public struct AppSettings: Codable, Equatable, Sendable {
     }
 
     public var resolvedAnnotationsFolderURL: URL {
-        let trimmed = annotationsFolderPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effective = trimmed.isEmpty ? "~/Documents/HexAnnotations" : trimmed
-        let expanded = (effective as NSString).expandingTildeInPath
-        return URL(fileURLWithPath: expanded, isDirectory: true)
+        Self.resolveDirectoryURL(annotationsFolderPath, fallback: "~/Documents/HexAnnotations")
+    }
+
+    public var resolvedOpenCodeWorkingDirectoryURL: URL {
+        let candidate = openCodeSelectedSessionDirectory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? openCodeWorkingDirectory
+            : openCodeSelectedSessionDirectory
+        return Self.resolveDirectoryURL(candidate, fallback: FileManager.default.homeDirectoryForCurrentUser.path)
+    }
+
+    public var resolvedOpenCodeCreationDirectoryURL: URL {
+        Self.resolveDirectoryURL(openCodeWorkingDirectory, fallback: FileManager.default.homeDirectoryForCurrentUser.path)
+    }
+
+    public var resolvedPipeWorkingDirectoryURL: URL {
+        let trimmed = pipeWorkingDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return resolvedAnnotationsFolderURL
+        }
+        return Self.resolveDirectoryURL(trimmed, fallback: resolvedAnnotationsFolderURL.path)
     }
 
     public var primaryAnnotationKeyword: String {
@@ -128,6 +180,24 @@ public struct AppSettings: Codable, Equatable, Sendable {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty }
         return first ?? "command"
+    }
+
+    public static func resolveDirectoryURL(_ raw: String, fallback: String) -> URL {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effective = trimmed.isEmpty ? fallback : trimmed
+        let expanded = (effective as NSString).expandingTildeInPath
+        return URL(fileURLWithPath: expanded, isDirectory: true).standardizedFileURL
+    }
+
+    public static func abbreviateHomePath(_ path: String) -> String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        if path == home {
+            return "~"
+        }
+        if path.hasPrefix(home + "/") {
+            return "~" + path.dropFirst(home.count)
+        }
+        return path
     }
 }
 

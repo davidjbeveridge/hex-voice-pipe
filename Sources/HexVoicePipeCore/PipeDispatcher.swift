@@ -23,7 +23,7 @@ public enum PipeDispatchError: Error, LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case .emptyCommand:
-            return "Unix pipe command template is empty."
+            return "Pipe command template is empty."
         case .invalidWebhookURL(let url):
             return "Invalid webhook URL: \(url)"
         case .subprocessFailed(let code, let stderr):
@@ -62,30 +62,57 @@ public actor PipeDispatcher {
     }
 
     public func dispatch(_ record: EmittedRecord, settings: AppSettings) async throws -> DispatchReceipt {
-        let workingDirectory = settings.resolvedAnnotationsFolderURL
-        try FileManager.default.createDirectory(at: workingDirectory, withIntermediateDirectories: true)
+        let annotationsDir = settings.resolvedAnnotationsFolderURL
+        try FileManager.default.createDirectory(at: annotationsDir, withIntermediateDirectories: true)
 
         switch settings.receiverMode {
+        case .openCode:
+            let workingDirectory = settings.resolvedOpenCodeWorkingDirectoryURL
+            try FileManager.default.createDirectory(at: workingDirectory, withIntermediateDirectories: true)
+            let command = Self.substituteTemplate(settings.openCodeCommandTemplate, sessionId: settings.openCodeSessionId)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return try await dispatchSubprocess(
+                record,
+                mode: .openCode,
+                command: command,
+                workingDirectory: workingDirectory,
+                annotationsDirectory: annotationsDir
+            )
+
         case .unixPipe:
-            return try await dispatchUnixPipe(record, settings: settings, workingDirectory: workingDirectory)
+            let workingDirectory = settings.resolvedPipeWorkingDirectoryURL
+            try FileManager.default.createDirectory(at: workingDirectory, withIntermediateDirectories: true)
+            let command = Self.substituteTemplate(settings.pipeCommandTemplate, sessionId: settings.openCodeSessionId)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return try await dispatchSubprocess(
+                record,
+                mode: .unixPipe,
+                command: command,
+                workingDirectory: workingDirectory,
+                annotationsDirectory: annotationsDir
+            )
+
         case .httpWebhook:
             return try await dispatchWebhook(record, settings: settings)
         }
     }
 
-    private func dispatchUnixPipe(
+    private func dispatchSubprocess(
         _ record: EmittedRecord,
-        settings: AppSettings,
-        workingDirectory: URL
+        mode: ReceiverMode,
+        command: String,
+        workingDirectory: URL,
+        annotationsDirectory: URL
     ) async throws -> DispatchReceipt {
-        let command = Self.substituteTemplate(settings.pipeCommandTemplate, sessionId: settings.openCodeSessionId)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !command.isEmpty else {
             throw PipeDispatchError.emptyCommand
         }
 
         let ndjsonLine = try Self.encodeNDJSONLine(record)
-        let env = augmentedEnvironment()
+        let env = augmentedEnvironment(
+            annotationsDirectory: annotationsDirectory.path,
+            workingDirectory: workingDirectory.path
+        )
 
         return try await withCheckedThrowingContinuation { continuation in
             let process = Process()
@@ -111,7 +138,7 @@ public actor PipeDispatcher {
                     continuation.resume(
                         returning: DispatchReceipt(
                             sequence: record.sequence,
-                            mode: .unixPipe,
+                            mode: mode,
                             targetDescription: command,
                             stdoutPreview: stdoutStr.trimmingCharacters(in: .whitespacesAndNewlines)
                         )
@@ -180,17 +207,20 @@ public actor PipeDispatcher {
         )
     }
 
-    private func augmentedEnvironment() -> [String: String] {
+    private func augmentedEnvironment(annotationsDirectory: String, workingDirectory: String) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let extraPaths = [
             "/opt/homebrew/bin",
             "/usr/local/bin",
             "\(home)/.local/bin",
+            "\(home)/.opencode/bin",
             "\(home)/.local/share/kibisis/launchers"
         ]
         let existingPath = env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
         env["PATH"] = (extraPaths + [existingPath]).joined(separator: ":")
+        env["HEX_ANNOTATIONS_DIR"] = annotationsDirectory
+        env["HEX_WORKING_DIR"] = workingDirectory
         return env
     }
 }

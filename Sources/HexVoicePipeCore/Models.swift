@@ -38,6 +38,7 @@ public enum CaptureTarget: String, CaseIterable, Codable, Sendable, Identifiable
 }
 
 public enum ReceiverMode: String, CaseIterable, Codable, Sendable, Identifiable {
+    case openCode
     case unixPipe
     case httpWebhook
 
@@ -45,6 +46,19 @@ public enum ReceiverMode: String, CaseIterable, Codable, Sendable, Identifiable 
 
     public var displayName: String {
         switch self {
+        case .openCode:
+            return "OpenCode"
+        case .unixPipe:
+            return "Unix Pipe"
+        case .httpWebhook:
+            return "Webhook"
+        }
+    }
+
+    public var detailedDisplayName: String {
+        switch self {
+        case .openCode:
+            return "OpenCode Session"
         case .unixPipe:
             return "Unix Subprocess Pipe (stdin)"
         case .httpWebhook:

@@ -39,6 +39,10 @@ final class AppController {
     var openCodeSessions: [OpenCodeSession] = []
     var permissions: PermissionSnapshot = PermissionSnapshot(microphone: false, screenRecording: false, accessibility: false)
 
+    var showNewSessionPanel: Bool = false
+    var newSessionTitle: String = ""
+    var isCreatingOpenCodeSession: Bool = false
+
     var framingState: FramingState = .idle
     var activeScreenshots: [CapturedThumbnail] = []
     var latestStandaloneScreenshot: CapturedThumbnail?
@@ -144,6 +148,16 @@ final class AppController {
         if let sessions = await sessionsResult {
             openCodeConnected = true
             openCodeSessions = sessions
+
+            // Sync directory metadata if the selected session is in the refreshed list
+            let selectedId = settingsStore.settings.openCodeSessionId
+            if let matched = sessions.first(where: { $0.id == selectedId }),
+               let dir = matched.directory,
+               settingsStore.settings.openCodeSelectedSessionDirectory != dir {
+                settingsStore.settings.openCodeSelectedSessionDirectory = dir
+            } else if selectedId == "default", let first = sessions.first {
+                selectOpenCodeSession(first)
+            }
         } else {
             openCodeConnected = false
         }
@@ -156,6 +170,106 @@ final class AppController {
     func syncSettingsToStateMachine() {
         stateMachine.config = settingsStore.settings.delimiterConfiguration
         stateMachine.autoScreenshotOnAnnotation = settingsStore.settings.autoScreenshotOnAnnotation
+    }
+
+    // MARK: - OpenCode Session & Directory Management
+
+    var selectedOpenCodeSession: OpenCodeSession? {
+        openCodeSessions.first { $0.id == settingsStore.settings.openCodeSessionId }
+    }
+
+    func selectOpenCodeSession(_ session: OpenCodeSession) {
+        settingsStore.settings.openCodeSessionId = session.id
+        settingsStore.settings.openCodeSelectedSessionDirectory = session.directory ?? ""
+        if let dir = session.directory, !dir.isEmpty {
+            settingsStore.settings.openCodeWorkingDirectory = dir
+        }
+    }
+
+    func selectOpenCodeSessionById(_ sessionId: String) {
+        settingsStore.settings.openCodeSessionId = sessionId
+        if let matched = openCodeSessions.first(where: { $0.id == sessionId }) {
+            settingsStore.settings.openCodeSelectedSessionDirectory = matched.directory ?? ""
+            if let dir = matched.directory, !dir.isEmpty {
+                settingsStore.settings.openCodeWorkingDirectory = dir
+            }
+        } else {
+            settingsStore.settings.openCodeSelectedSessionDirectory = ""
+        }
+    }
+
+    func createNewOpenCodeSession(title: String? = nil) {
+        guard !isCreatingOpenCodeSession else { return }
+        isCreatingOpenCodeSession = true
+
+        let trimmedTitle = (title ?? newSessionTitle).trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveTitle = trimmedTitle.isEmpty
+            ? "Hex Annotations \(DateFormatting.sessionIdentifier())"
+            : trimmedTitle
+        let workingDir = settingsStore.settings.resolvedOpenCodeCreationDirectoryURL.path
+
+        Task {
+            defer { isCreatingOpenCodeSession = false }
+            do {
+                let created = try await openCodeClient.createSession(
+                    serverURL: settingsStore.settings.openCodeServerURL,
+                    title: effectiveTitle,
+                    workingDirectory: workingDir
+                )
+                settingsStore.settings.receiverMode = .openCode
+                settingsStore.settings.openCodeSessionId = created.id
+                settingsStore.settings.openCodeSelectedSessionDirectory = created.directory ?? workingDir
+                newSessionTitle = ""
+                showNewSessionPanel = false
+                await refreshEnvironmentStatus()
+                let dirName = URL(fileURLWithPath: created.directory ?? workingDir).lastPathComponent
+                statusNotice = "Created session in \(dirName)"
+            } catch {
+                statusNotice = error.localizedDescription
+            }
+        }
+    }
+
+    func chooseOpenCodeWorkingDirectory() {
+        chooseFolder(
+            prompt: "Select Working Directory for OpenCode Session",
+            initialURL: settingsStore.settings.resolvedOpenCodeCreationDirectoryURL
+        ) { [weak self] url in
+            self?.settingsStore.settings.openCodeWorkingDirectory = url.path
+        }
+    }
+
+    func choosePipeWorkingDirectory() {
+        chooseFolder(
+            prompt: "Select Working Directory for Unix Pipe",
+            initialURL: settingsStore.settings.resolvedPipeWorkingDirectoryURL
+        ) { [weak self] url in
+            self?.settingsStore.settings.pipeWorkingDirectory = url.path
+        }
+    }
+
+    func chooseAnnotationsFolder() {
+        chooseFolder(
+            prompt: "Select Annotations Folder",
+            initialURL: settingsStore.settings.resolvedAnnotationsFolderURL
+        ) { [weak self] url in
+            self?.settingsStore.settings.annotationsFolderPath = url.path
+        }
+    }
+
+    private func chooseFolder(prompt: String, initialURL: URL, onSelect: (URL) -> Void) {
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = initialURL
+        panel.prompt = prompt
+
+        if panel.runModal() == .OK, let url = panel.url {
+            onSelect(url)
+        }
     }
 
     // MARK: - Streaming Control
@@ -629,48 +743,16 @@ final class AppController {
         }
     }
 
-    func createNewOpenCodeSession() {
-        Task {
-            do {
-                let title = "Hex Annotations \(DateFormatting.sessionIdentifier())"
-                let created = try await openCodeClient.createSession(
-                    serverURL: settingsStore.settings.openCodeServerURL,
-                    title: title
-                )
-                settingsStore.settings.openCodeSessionId = created.id
-                await refreshEnvironmentStatus()
-                statusNotice = "Selected session \(created.id.prefix(8))"
-            } catch {
-                statusNotice = error.localizedDescription
-            }
-        }
-    }
-
     func startOpenCodeServer() {
         Task {
             do {
-                statusNotice = "Starting OpenCode server..."
+                statusNotice = "Starting OpenCode service..."
                 try await openCodeClient.startServer(serverURL: settingsStore.settings.openCodeServerURL)
                 await refreshEnvironmentStatus()
-                statusNotice = "OpenCode server running."
+                statusNotice = "OpenCode service running."
             } catch {
                 statusNotice = error.localizedDescription
             }
-        }
-    }
-
-    func chooseAnnotationsFolder() {
-        NSApp.activate(ignoringOtherApps: true)
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.directoryURL = settingsStore.settings.resolvedAnnotationsFolderURL
-        panel.prompt = "Select Annotations Folder"
-
-        if panel.runModal() == .OK, let url = panel.url {
-            settingsStore.settings.annotationsFolderPath = url.path
         }
     }
 

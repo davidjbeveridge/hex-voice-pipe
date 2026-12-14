@@ -10,14 +10,14 @@ struct SettingsView: View {
 
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 12) {
+                    receiverSection
                     delimitersSection
                     screenshotsSection
-                    receiverSection
                     permissionsSection
                 }
                 .padding(.trailing, 2)
             }
-            .frame(maxHeight: 495)
+            .frame(maxHeight: 515)
         }
         .padding(14)
         .onAppear {
@@ -68,7 +68,164 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - 1. Delimiters & Framing
+    // MARK: - 1. Receiver Target / OpenCode
+
+    private var receiverSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionTitle("Receiver Target / OpenCode")
+
+            Picker("", selection: binding(\.receiverMode)) {
+                ForEach(ReceiverMode.allCases) { mode in
+                    Text(mode.displayName).tag(mode)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+
+            switch controller.settingsStore.settings.receiverMode {
+            case .openCode:
+                openCodeSettingsBody
+            case .unixPipe:
+                unixPipeSettingsBody
+            case .httpWebhook:
+                labeledField("Webhook URL", text: binding(\.webhookURLTemplate), monospaced: true)
+            }
+
+            HStack {
+                Button("Test Pipe Dispatch") {
+                    controller.testPipeDispatch()
+                }
+                .buttonStyle(ActionPillButtonStyle())
+
+                Spacer()
+
+                if let notice = controller.statusNotice {
+                    Text(notice)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .padding(10)
+        .darkCard(cornerRadius: 10)
+    }
+
+    private var openCodeSettingsBody: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Active OpenCode Session")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.textSecondary)
+                    Spacer()
+                    Button {
+                        controller.refreshOpenCodeSessions()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Refresh sessions from OpenCode service")
+                }
+
+                if controller.openCodeSessions.isEmpty {
+                    TextField(
+                        "default",
+                        text: Binding(
+                            get: { controller.settingsStore.settings.openCodeSessionId },
+                            set: { controller.selectOpenCodeSessionById($0) }
+                        )
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 11.5, design: .monospaced))
+                } else {
+                    Picker(
+                        "",
+                        selection: Binding(
+                            get: { controller.settingsStore.settings.openCodeSessionId },
+                            set: { controller.selectOpenCodeSessionById($0) }
+                        )
+                    ) {
+                        if !controller.openCodeSessions.contains(where: { $0.id == controller.settingsStore.settings.openCodeSessionId }) {
+                            Text(controller.settingsStore.settings.openCodeSessionId)
+                                .tag(controller.settingsStore.settings.openCodeSessionId)
+                        }
+                        ForEach(controller.openCodeSessions) { session in
+                            Text(session.displayLabel).tag(session.id)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Working Directory (for New Sessions & Runs)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.textSecondary)
+
+                HStack(spacing: 6) {
+                    TextField("~", text: binding(\.openCodeWorkingDirectory))
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 11.5, design: .monospaced))
+
+                    Button("Choose…") {
+                        controller.chooseOpenCodeWorkingDirectory()
+                    }
+                    .buttonStyle(ActionPillButtonStyle())
+                    .controlSize(.small)
+                }
+            }
+
+            TextField("New session title (optional)", text: $controller.newSessionTitle)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 11.5))
+
+            HStack(spacing: 6) {
+                Button(controller.isCreatingOpenCodeSession ? "Creating…" : "New Session in Dir") {
+                    controller.createNewOpenCodeSession()
+                }
+                .buttonStyle(ActionPillButtonStyle(isEmphasized: true))
+                .disabled(controller.isCreatingOpenCodeSession || !controller.openCodeConnected)
+
+                Button("Start Service") {
+                    controller.startOpenCodeServer()
+                }
+                .buttonStyle(ActionPillButtonStyle())
+            }
+
+            labeledField("OpenCode CLI Command", text: binding(\.openCodeCommandTemplate), monospaced: true)
+            labeledField("Server URL Override (blank = auto)", text: binding(\.openCodeServerURL), monospaced: true)
+        }
+    }
+
+    private var unixPipeSettingsBody: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            labeledField("Pipe Command (stdin receives 1 NDJSON line/block)", text: binding(\.pipeCommandTemplate), monospaced: true)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Pipe Working Directory (blank = Annotations Folder)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.textSecondary)
+
+                HStack(spacing: 6) {
+                    TextField("~/Documents/HexAnnotations", text: binding(\.pipeWorkingDirectory))
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 11.5, design: .monospaced))
+
+                    Button("Choose…") {
+                        controller.choosePipeWorkingDirectory()
+                    }
+                    .buttonStyle(ActionPillButtonStyle())
+                    .controlSize(.small)
+                }
+            }
+        }
+    }
+
+    // MARK: - 2. Delimiters & Framing
 
     private var delimitersSection: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -99,7 +256,7 @@ struct SettingsView: View {
         .darkCard(cornerRadius: 10)
     }
 
-    // MARK: - 2. Screenshots & Output
+    // MARK: - 3. Screenshots & Output
 
     private var screenshotsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -143,96 +300,6 @@ struct SettingsView: View {
                     }
                     .buttonStyle(ActionPillButtonStyle())
                     .controlSize(.small)
-                }
-            }
-        }
-        .padding(10)
-        .darkCard(cornerRadius: 10)
-    }
-
-    // MARK: - 3. Receiver Pipe / OpenCode
-
-    private var receiverSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("Receiver Pipe / OpenCode")
-
-            Picker("", selection: binding(\.receiverMode)) {
-                ForEach(ReceiverMode.allCases) { mode in
-                    Text(mode.displayName).tag(mode)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-
-            if controller.settingsStore.settings.receiverMode == .unixPipe {
-                labeledField("Pipe Command", text: binding(\.pipeCommandTemplate), monospaced: true)
-            } else {
-                labeledField("Webhook URL", text: binding(\.webhookURLTemplate), monospaced: true)
-            }
-
-            labeledField("OpenCode Server URL", text: binding(\.openCodeServerURL), monospaced: true)
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("OpenCode Session")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.textSecondary)
-                    Spacer()
-                    Button {
-                        controller.refreshOpenCodeSessions()
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Refresh sessions from OpenCode server")
-                }
-
-                HStack(spacing: 6) {
-                    if controller.openCodeSessions.isEmpty {
-                        TextField("default", text: binding(\.openCodeSessionId))
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 11.5, design: .monospaced))
-                    } else {
-                        Picker("", selection: binding(\.openCodeSessionId)) {
-                            Text("default").tag("default")
-                            ForEach(controller.openCodeSessions) { session in
-                                Text(session.displayLabel).tag(session.id)
-                            }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
-                    }
-                }
-            }
-
-            HStack(spacing: 6) {
-                Button("New Annotation Session") {
-                    controller.createNewOpenCodeSession()
-                }
-                .buttonStyle(ActionPillButtonStyle())
-                .disabled(!controller.openCodeConnected)
-
-                Button("Start OpenCode Server") {
-                    controller.startOpenCodeServer()
-                }
-                .buttonStyle(ActionPillButtonStyle())
-            }
-
-            HStack {
-                Button("Test Pipe Dispatch") {
-                    controller.testPipeDispatch()
-                }
-                .buttonStyle(ActionPillButtonStyle())
-
-                Spacer()
-
-                if let notice = controller.statusNotice {
-                    Text(notice)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
                 }
             }
         }

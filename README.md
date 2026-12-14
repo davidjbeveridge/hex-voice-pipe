@@ -11,7 +11,8 @@ Standard dictation tools flush whenever you pause to think or inspect code. **He
 - **Pause-Immune Framing:** Think silently for 15 seconds or 2 minutes mid-sentence. Buffers never split on silence timers — they stay open until you speak an explicit closing phrase (e.g. `"end annotation"`, `"end command"`) or click **Flush Buffer**.
 - **Automatic Visual Context (`ScreenCaptureKit`):** Saying `"annotation"` immediately captures the frontmost window (or active display) using macOS 14+'s `SCScreenshotManager`, excluding Hex Voice Pipe's own menu bar popover. Say `"take screenshot"` or `"snap"` anytime inside a block to attach extra images.
 - **Native 16 kHz PCM Streaming:** Captures microphone input via `AVAudioEngine` (`16,000 Hz`, mono, `s16le`), pushes `~150 ms` frames with explicit `Content-Length` to Hex's `/streams/{id}/audio`, and subscribes to live Server-Sent Events (`partial`, `segment`, `final`, `paused`, `resumed`).
-- **Sequential NDJSON Dispatch (`actor PipeDispatcher`):** Every closed block emits one compact NDJSON line to a configurable Unix subprocess (`opencode run --session {{sessionId}}` by default, with working directory set to your annotations folder so relative `./assets/...` paths resolve directly) or an HTTP `POST` webhook.
+- **OpenCode Session & Working Directory Binding:** Auto-discovers `~/.local/state/opencode/service.json` (with HTTP Basic auth), lets you pick any existing OpenCode session or start a new session bound to a chosen working directory (`location.directory`), and switches cleanly between **OpenCode**, **Unix Pipe**, and **Webhook** right inside the menu bar popover.
+- **Standalone Unix-First CLI (`hex-voice-pipe`):** Installed to `~/.local/bin/hex-voice-pipe` alongside `/Applications/HexVoicePipe.app`. Emits NDJSON blocks to `stdout` by default so you can compose standard Unix pipes, subshells, and file-descriptor redirects (`hex-voice-pipe | jq ...`, `hex-voice-pipe 1>&3`), or dispatch directly to OpenCode / webhooks with full CLI option overrides and `--help`.
 - **Strict Menu Bar Citizen:** `LSUIElement = true` (no Dock icon, no standalone window chrome) with in-popover switching between the **Live Stream View** and **Settings View**, plus a customizable global shortcut (`⌥⇧A` by default) via [`sindresorhus/KeyboardShortcuts`](https://github.com/sindresorhus/KeyboardShortcuts).
 
 ---
@@ -82,8 +83,8 @@ cd hex-voice-pipe
 # Run unit tests
 swift test
 
-# Build, ad-hoc sign, and install to /Applications/HexVoicePipe.app
-./scripts/bundle-app.sh --install --run
+# Build, ad-hoc sign, and install /Applications/HexVoicePipe.app + ~/.local/bin/hex-voice-pipe
+./scripts/bundle-app.sh --install --restart
 ```
 
 > **Note:** Running as an `.app` bundle (`./scripts/bundle-app.sh --run`) ensures macOS registers `Info.plist` (`LSUIElement = true`, Microphone & Screen Recording usage strings) cleanly.
@@ -156,26 +157,59 @@ Each completed block emits a single newline-delimited JSON object (`schemaVersio
 
 Screenshots are saved under `<AnnotationsFolder>/assets/<sessionId>/ann-<sequence>-<index>.png` (default `~/Documents/HexAnnotations/`), and subprocess pipe commands run with `cwd` set to `<AnnotationsFolder>` so relative paths resolve out of the box.
 
-### Pipe Recipes
+### Pipe Recipes (Menu Bar App)
 
-You can customize **Settings → Receiver Pipe / OpenCode** to target any workflow:
+Switch between **OpenCode**, **Unix Pipe**, and **Webhook** directly in the popover or Settings:
 
-- **Default OpenCode CLI (`stdin`):**
-  ```sh
-  opencode run --session {{sessionId}}
-  ```
-- **Append to a session NDJSON log (`stdin`):**
+- **OpenCode Session (`OpenCode` mode):**
+  - Pick an existing OpenCode session from the dropdown or click **`+ New`** to pick a working directory (`NSOpenPanel`) and create a new session bound to that directory.
+  - Runs `opencode run --session {{sessionId}}` with `cwd` set to the session's bound working directory and `HEX_ANNOTATIONS_DIR` set to your annotations folder.
+- **Append to a session NDJSON log (`Unix Pipe` mode):**
   ```sh
   cat >> annotations.ndjson
   ```
-- **Format as Markdown with embedded images (`stdin`):**
+- **Format as Markdown with embedded images (`Unix Pipe` mode):**
   ```sh
   jq -r '"### [\(.type)] #\(.sequence) (\(.activeContext.appName // "Desktop"))\n\(.text)\n" + (.screenshots | map("![Screenshot](./\(.) )") | join("\n")) + "\n"' >> review.md
   ```
-- **OpenCode HTTP Webhook (`POST`):**
+- **OpenCode HTTP Webhook (`Webhook` mode):**
   ```text
   http://127.0.0.1:4096/session/{{sessionId}}/message
   ```
+
+---
+
+## Standalone CLI (`hex-voice-pipe`)
+
+`./scripts/bundle-app.sh --install` installs `/Applications/HexVoicePipe.app` and links `~/.local/bin/hex-voice-pipe`.
+
+```bash
+# View full CLI help dialogue and options
+hex-voice-pipe --help
+
+# Check Hex, OpenCode service, and macOS permission status
+hex-voice-pipe status
+
+# List OpenCode sessions (with bound directories) or create a new one in $PWD
+hex-voice-pipe sessions list
+hex-voice-pipe sessions new --dir "$PWD" --title "UI Review"
+
+# Stream live mic -> Hex -> NDJSON on stdout (standard Unix pipe)
+hex-voice-pipe | jq -r '.text'
+
+# Wrap in a subshell redirecting NDJSON to file descriptor 3 while keeping stderr logs separate
+( hex-voice-pipe --no-auto-screenshot 1>&3 ) 3> >(tee -a session.ndjson)
+
+# Stream directly into a newly created OpenCode session bound to the current directory
+hex-voice-pipe -C "$PWD" --new-opencode-session "Design Pass"
+
+# Stream into an arbitrary Unix command or HTTP webhook
+hex-voice-pipe --exec 'jq -c . >> blocks.ndjson' -C "$PWD"
+hex-voice-pipe --webhook http://127.0.0.1:8080/hook
+
+# Frame transcript lines offline from stdin without a microphone
+printf "Annotation sidebar cramped\nEnd annotation\n" | hex-voice-pipe frame
+```
 
 ---
 
